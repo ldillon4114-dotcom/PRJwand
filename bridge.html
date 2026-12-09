@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wandcaster Bridge</title>
+<style>
+:root{--gold:#d4af37;--gold2:#f0d98c;--ink:#efe6c8;--dim:#a99e7e;--line:#2c3163}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);
+  background:radial-gradient(120% 90% at 50% -10%,#23306e 0%,#141a3f 45%,#0b0e26 80%,#06081a 100%)}
+.wrap{width:min(560px,92vw);padding:30px 26px;text-align:center}
+h1{font-family:Georgia,serif;font-weight:600;letter-spacing:.24em;font-size:22px;color:var(--gold2);
+  text-transform:uppercase;text-shadow:0 0 18px rgba(212,175,55,.35);margin:0 0 4px}
+p.sub{font-size:10px;letter-spacing:.34em;color:var(--dim);text-transform:uppercase;margin:0 0 22px}
+#st{font-size:14px;color:var(--dim);margin-bottom:18px}
+#st b{color:var(--ink)}
+#connect{padding:14px 30px;border-radius:999px;border:0;font-size:13px;font-weight:700;letter-spacing:.24em;
+  text-transform:uppercase;color:#1c1508;background:linear-gradient(180deg,#f4dd96,#d4af37);
+  box-shadow:0 6px 24px rgba(212,175,55,.45);cursor:pointer}
+#connect:disabled{opacity:.5;cursor:default}
+.row{margin-top:14px;display:flex;gap:10px;justify-content:center}
+.ghost{padding:9px 18px;border-radius:999px;border:1px solid var(--line);background:none;color:var(--dim);
+  font-size:11px;letter-spacing:.14em;text-transform:uppercase;cursor:pointer}
+.ghost:hover{color:var(--gold2);border-color:var(--gold)}
+#log{margin-top:20px;text-align:left;font-family:Menlo,monospace;font-size:11px;line-height:1.6;
+  background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:10px;padding:12px;height:180px;
+  overflow-y:auto;color:#9fe3b8;white-space:pre-wrap}
+#no{display:none;color:#e08a8a;font-size:13px;margin-top:14px}
+#phone{margin-top:18px;font-size:13px;color:var(--ink)}
+#phone b{color:var(--gold2);font-size:15px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Wandcaster</h1>
+  <p class="sub">bridge</p>
+  <div id="st">wand <b>not connected</b></div>
+  <button id="connect">Connect Wand</button>
+  <div class="row">
+    <button class="ghost" id="off">Lights Off</button>
+    <button class="ghost" id="disc" disabled>Disconnect</button>
+  </div>
+  <div id="no"></div>
+  <div id="phone"></div>
+  <div id="log"></div>
+</div>
+<script>
+const SVC='57420001-587e-48a0-974c-544d6163c577';
+const CHR='57420002-587e-48a0-974c-544d6163c577';
+const BAT='00002a19-0000-1000-8000-00805f9b34fb';
+const $=id=>document.getElementById(id);
+function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
+let device=null,chr=null,frames=null,battery=null;
+
+async function loadFrames(){
+  if(frames)return;
+  try{frames=await (await fetch('media/spell_frames.json')).json();}catch(e){frames=null;}
+  try{
+    const r=await fetch('http://'+location.hostname+':8686/');
+  }catch(e){}
+}
+(async()=>{
+  try{const r=await fetch('/phoneurl');const j=await r.json();
+    $('phone').innerHTML='Open on your iPhone (same wifi):<br><b>'+j.url+'</b>';}catch(e){}
+  await loadFrames();
+})();
+function key(s){return s.toLowerCase().replace(/[^a-z0-9]/g,'');}
+function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
+async function send(data){
+  if(!chr)return;
+  const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
+  try{await chr.writeValueWithoutResponse(buf);}catch(e){log('write fail: '+e.message);}
+}
+async function playEffect(steps){
+  if(!chr)return;
+  for(const [hx,wait] of steps){await send(hx); if(wait>0)await sleep(wait*1000);}
+}
+function castEffect(spKey){
+  if(!frames)return;
+  let eff=(frames.spells[spKey]&&frames.spells[spKey][0])||frames.builtins.success;
+  playEffect(eff);
+}
+
+/* HW init: 32 single writes, 40ms apart */
+async function hwInit(){
+  const HW=('00 08 09 0e02 0e04 0e08 0e09 0e01 dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07 dc0007 dc040a dc0107 dc050a dc0207 dc060a dc0307 dc070a dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07').split(' ');
+  for(const h of HW){await send(h);await sleep(40);}
+  log('hardware init done');
+}
+async function connect(){
+  try{
+    device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCW'}],
+      optionalServices:[SVC,'battery_service']});
+  }catch(e){log('cancelled/failed: '+e.message);return;}
+  $('connect').disabled=true;
+  try{
+    device.addEventListener('gattserverdisconnected',()=>{onLost();});
+    const gatt=await device.gatt.connect();
+    const svc=await gatt.getPrimaryService(SVC);
+    chr=await svc.getCharacteristic(CHR);
+    const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+    await nc.startNotifications();
+    nc.addEventListener('characteristicvaluechanged',ev=>{
+      const v=new Uint8Array(ev.target.value);
+      if(v[0]===0x01){send('01');}
+      else if(v[0]===0x24){
+        const len=v[3]||0;
+        let s=new TextDecoder().decode(v.slice(4,4+len)).trim();
+        if(!s){s=new TextDecoder().decode(v.slice(1)).replace(/[^A-Za-z ]/g,'').trim();}
+        log('cast: '+s);
+        post({type:'cast',spell:key(s),src:'wand'});
+        /* local effect (server will echo too) */
+      }
+    });
+    try{
+      const bs=await gatt.getPrimaryService('battery_service');
+      battery=await bs.getCharacteristic(BAT);
+      const bv=await battery.readValue();
+      const pct=new Uint8Array(bv.buffer)[0];
+      post({type:'status',connected:true,name:device.name,battery:pct});
+      battery.addEventListener('characteristicvaluechanged',ev=>{
+        post({type:'status',connected:true,name:device.name,battery:new Uint8Array(ev.target.value)[0]});});
+      await battery.startNotifications();
+    }catch(e){post({type:'status',connected:true,name:device.name});}
+    await hwInit();
+    if(frames)await playEffect(frames.builtins.welcome);
+    log('wand ready');
+  }catch(e){
+    log('error: '+e.message);
+    $('connect').disabled=false;
+  }
+}
+function post(o){fetch('http://'+location.hostname+':8686/cast',{method:'POST',
+  headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).catch(()=>{});}
+function onLost(){
+  chr=null;log('wand disconnected');
+  $('st').innerHTML='wand <b>not connected</b>';
+  $('connect').disabled=false;$('disc').disabled=true;
+  post({type:'status',connected:false});
+}
+$('connect').onclick=connect;
+$('off').onclick=()=>{send('40');};
+$('disc').onclick=async()=>{try{await device.gatt.disconnect();}catch(e){}onLost();};
+/* SSE: play effects for casts (own or from phone) */
+const es=new EventSource('http://'+location.hostname+':8686/events');
+es.onmessage=async e=>{
+  let m;try{m=JSON.parse(e.data)}catch(x){return}
+  if(m.type==='cast'){
+    if(frames){castEffect(m.spell);}
+  } else if(m.type==='status'){
+    if(m.connected){$('st').innerHTML='wand <b>'+m.name+'</b>'+(m.battery!=null?' · battery '+m.battery+'%':'');$('disc').disabled=false;}
+  }
+};
+if(!navigator.bluetooth){
+  $('no').textContent='This browser has no Bluetooth access. Use Google Chrome on this Mac.';
+  $('no').style.display='block';$('connect').disabled=true;
+}
+</script>
+</body>
+</html>
