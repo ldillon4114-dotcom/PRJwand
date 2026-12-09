@@ -237,7 +237,7 @@ function openSheet(s){
      dg.innerHTML=t; const sv=dg.querySelector('svg');
      if(sv){sv.setAttribute('viewBox','0 0 200 130');sv.querySelectorAll('[stroke]').forEach(el=>{
        el.style.stroke='rgba(240,217,140,.9)';el.style.strokeWidth='2.5';el.style.fill='none';});}
-  }).catch(()=>{dg.innerHTML='';});
+  }).catch(()=>{dg.innerHTML='';});}
   if(s.long)play(s.long);
 }
 $('#back').onclick=()=>$('#sheet').classList.remove('on');
