@@ -95,12 +95,25 @@ async function hwInit(){
   for(const h of HW){await send(h);await sleep(40);}
   log('hardware init done');
 }
+/* silent audio keeps the tab "playing sound" so Chrome never throttles
+   the write timing when this tab is in the background (that lag was the delayed lights) */
+let KA=null;
+function keepAlive(){
+  if(KA)return;
+  try{
+    const ac=new (window.AudioContext||window.webkitAudioContext)();
+    const o=ac.createOscillator(),g=ac.createGain();
+    o.frequency.value=55;g.gain.value=0.003;o.connect(g);g.connect(ac.destination);o.start();
+    KA=ac;
+  }catch(e){}
+}
 async function connect(){
   try{
     device=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCW'}],
       optionalServices:[SVC,'battery_service']});
   }catch(e){log('cancelled/failed: '+e.message);return;}
   $('connect').disabled=true;
+  keepAlive();
   try{
     device.addEventListener('gattserverdisconnected',()=>{onLost();});
     const gatt=await device.gatt.connect();

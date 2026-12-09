@@ -253,13 +253,12 @@ const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 $('#castbtn').onclick=()=>{ if(CUR) doCast(CUR); };
 $('#castbtnlong').onclick=()=>{ if(CUR) doCast(CUR,'phone',true); };
 function doCast(s,src='phone',useLong=false){
-  play(useLong&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
   burst(s);
   logCast(s,src);
   mast[s.key]=(mast[s.key]||0)+1; save(MAST,mast);
   $('#mnum').textContent=mastOf(s)+' / 10'; $('#mbar').style.width=(mastOf(s)*10)+'%';
   renderGrid(); fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({type:'cast',spell:s.key,src})}).catch(()=>{});
+    body:JSON.stringify({type:'cast',spell:s.key,src,long:!!useLong})}).catch(()=>{});
 }
 function burst(s){
   const b=$('#burst'); const mc=(s.colors&&s.colors[0])||'#d4af37';
@@ -294,8 +293,12 @@ function listen(){
   es=new EventSource('/events');
   es.onmessage=e=>{ let m; try{m=JSON.parse(e.data)}catch(x){return}
     if(m.type==='cast'){
-      if(m.src==='phone')return;
+      if(m.src==='voice')return;
       const s=BYKEY[m.spell]||null;
+      if(m.src==='phone'){
+        if(s) play(m.long&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+        return;
+      }
       if(s){ play(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null);
         burst(s); logCast(s,m.src||'wand');
       } else { toast('Spell: '+m.spell); }

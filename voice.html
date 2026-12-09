@@ -85,7 +85,6 @@ function cast(s,heard){
   const now=Date.now();
   if(LAST&&LAST.key===s.key&&now-LAST.at<4000)return;
   LAST={key:s.key,at:now};
-  play(EXT&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
   const h=$('#hit');$('#hicon').src=s.icon||'';$('#hicon').style.visibility=s.icon?'visible':'hidden';
   $('#hname').textContent=s.name;$('#hsub').textContent=s.subtitle||'';h.classList.remove('on');void h.offsetWidth;h.classList.add('on');
   const row=document.createElement('div');row.className='crow';
@@ -93,7 +92,7 @@ function cast(s,heard){
   const fe=$('#feedempty');if(fe)fe.remove();
   $('#feed').prepend(row);
   fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({type:'cast',spell:s.key,src:'voice'})}).catch(()=>{});
+    body:JSON.stringify({type:'cast',spell:s.key,src:'voice',long:EXT})}).catch(()=>{});
 }
 function hear(t){
   $('#say').textContent='"'+t+'"';
@@ -127,6 +126,11 @@ function listen(){
   try{
     const es=new EventSource('/events');
     es.onmessage=ev=>{try{const m=JSON.parse(ev.data);
+      if(m.type==='cast'&&m.src==='voice'){
+        const s=SPELLS.find(x=>x.key===m.spell);
+        if(s)play(m.long&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+        return;
+      }
       if(m.connected!==undefined){$('#dot').classList.toggle('on',!!m.connected);
         $('#stattxt').textContent=m.connected?'wand connected':'wand not connected'}
     }catch(e){}};
