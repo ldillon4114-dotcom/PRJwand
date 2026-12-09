@@ -100,6 +100,7 @@ def main():
     print('  WANDCASTER is starting')
     print()
     print('  On this Mac (bridge):  ' + url_local)
+    print('  Voice cast (this Mac): http://localhost:%d/voice' % PORT)
     print('  On your iPhone (app):  ' + url_phone)
     print()
     print('  Keep this window open while you cast. Ctrl+C quits.')

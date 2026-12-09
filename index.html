@@ -81,7 +81,12 @@ body{
   padding:15px 0;border-radius:999px;border:0;font-size:15px;font-weight:700;letter-spacing:.28em;text-transform:uppercase;
   color:#1c1508;background:linear-gradient(180deg,#f4dd96,#d4af37);
   box-shadow:0 6px 24px rgba(212,175,55,.45), inset 0 1px 0 rgba(255,255,255,.5);z-index:35}
-#castbtn:active{transform:translateX(-50%) scale(.97)}
+#castrow{position:fixed;left:0;right:0;bottom:26px;z-index:35;display:flex;gap:10px;justify-content:center;padding:0 20px}
+#castbtn,#castbtnlong{flex:1;max-width:200px;padding:15px 0;border-radius:999px;border:0;font-size:14px;font-weight:700;letter-spacing:.22em;text-transform:uppercase;
+  color:#1c1508;background:linear-gradient(180deg,#f4dd96,#d4af37);
+  box-shadow:0 6px 24px rgba(212,175,55,.45), inset 0 1px 0 rgba(255,255,255,.5)}
+#castbtnlong{background:none;border:1px solid rgba(240,217,140,.6);color:var(--gold2);box-shadow:0 4px 18px rgba(212,175,55,.18)}
+#castbtn:active,#castbtnlong:active{transform:scale(.97)}
 /* bottom nav */
 #nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;
   background:rgba(7,10,30,.88);backdrop-filter:blur(10px);border-top:1px solid var(--line);
@@ -142,7 +147,7 @@ body{
     <div id="dnote"></div>
     <div id="mastery"><div class="lbl"><span>mastery</span><span id="mnum">0 / 10</span></div><div class="bar"><i id="mbar" style="width:0"></i></div></div>
   </div>
-  <button id="castbtn">Cast</button>
+  <div id="castrow"><button id="castbtn">Cast</button><button id="castbtnlong">Cast Long</button></div>
 </div>
 
 <div id="nav">
@@ -238,7 +243,6 @@ function openSheet(s){
      if(sv){sv.setAttribute('viewBox','0 0 200 130');sv.querySelectorAll('[stroke]').forEach(el=>{
        el.style.stroke='rgba(240,217,140,.9)';el.style.strokeWidth='2.5';el.style.fill='none';});}
   }).catch(()=>{dg.innerHTML='';});}
-  if(s.long)play(s.long);
 }
 $('#back').onclick=()=>$('#sheet').classList.remove('on');
 $('#dfav').onclick=()=>{if(!CUR)return;const i=fav.indexOf(CUR.key);
@@ -247,8 +251,9 @@ $('#dfav').onclick=()=>{if(!CUR)return;const i=fav.indexOf(CUR.key);
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 
 $('#castbtn').onclick=()=>{ if(CUR) doCast(CUR); };
-function doCast(s,src='phone'){
-  play(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null);
+$('#castbtnlong').onclick=()=>{ if(CUR) doCast(CUR,'phone',true); };
+function doCast(s,src='phone',useLong=false){
+  play(useLong&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
   burst(s);
   logCast(s,src);
   mast[s.key]=(mast[s.key]||0)+1; save(MAST,mast);

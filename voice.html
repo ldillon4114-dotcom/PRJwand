@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wandcaster Voice</title>
+<style>
+:root{--ink:#e8e2c8;--dim:#8b87a8;--gold:#d4af37;--gold2:#f0d98c;--line:rgba(212,175,55,.18);--bg:#06081a}
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;background:radial-gradient(120% 90% at 50% 0%,#141a4d 0%,#0a0d2e 55%,var(--bg) 100%);
+  color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  display:flex;flex-direction:column;align-items:center;padding:20px 18px calc(30px + env(safe-area-inset-bottom))}
+header{text-align:center;margin-bottom:8px}
+h1{font-family:Georgia,serif;font-size:26px;letter-spacing:.24em;color:var(--gold2);text-shadow:0 0 24px rgba(212,175,55,.45);text-transform:uppercase}
+header p{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(--dim);margin-top:3px}
+#stat{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim);margin:14px 0 4px;letter-spacing:.05em}
+#stat i{width:9px;height:9px;border-radius:50%;background:#555;display:inline-block}
+#stat i.on{background:#3ddc74;box-shadow:0 0 10px #3ddc74}
+#orb{width:170px;height:170px;border-radius:50%;border:2px solid rgba(240,217,140,.5);cursor:pointer;margin:22px 0 8px;
+  background:radial-gradient(circle at 38% 32%,rgba(244,221,150,.25),rgba(212,175,55,.08) 55%,transparent 75%);
+  display:flex;align-items:center;justify-content:center;font-size:56px;color:var(--gold2);user-select:none;
+  box-shadow:0 0 40px rgba(212,175,55,.25), inset 0 0 30px rgba(212,175,55,.12);transition:transform .15s}
+#orb.live{animation:pulse 1.6s ease-in-out infinite;border-color:var(--gold2);box-shadow:0 0 60px rgba(212,175,55,.55), inset 0 0 40px rgba(212,175,55,.25)}
+#orb:active{transform:scale(.96)}
+@keyframes pulse{0%,100%{box-shadow:0 0 40px rgba(212,175,55,.35), inset 0 0 30px rgba(212,175,55,.15)}50%{box-shadow:0 0 80px rgba(212,175,55,.7), inset 0 0 55px rgba(212,175,55,.35)}}
+#say{font-size:15px;color:var(--gold2);letter-spacing:.08em;min-height:22px;text-align:center}
+#hint{font-size:12px;color:var(--dim);margin-top:4px;text-align:center;max-width:340px;line-height:1.5}
+#hit{margin:18px 0 6px;width:min(92vw,420px);border:1px solid var(--line);border-radius:16px;padding:14px;display:none;
+  background:rgba(20,26,63,.6);text-align:center}
+#hit.on{display:block;animation:pop .5s cubic-bezier(.2,.9,.3,1.4)}
+@keyframes pop{0%{transform:scale(.6);opacity:0}100%{transform:scale(1);opacity:1}}
+#hit img{width:52px;height:52px;object-fit:contain;filter:drop-shadow(0 0 12px rgba(255,255,255,.5))}
+#hit .nm{font-family:Georgia,serif;font-size:20px;color:var(--gold2);letter-spacing:.14em;text-transform:uppercase;margin-top:4px}
+#hit .sb{font-size:11px;color:var(--dim);letter-spacing:.18em;text-transform:uppercase;margin-top:2px}
+#row{display:flex;align-items:center;gap:10px;margin:16px 0 4px;font-size:12px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase}
+#row .sw{width:44px;height:24px;border-radius:999px;background:rgba(255,255,255,.12);position:relative;cursor:pointer;transition:background .2s}
+#row .sw i{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#888;transition:.2s}
+#row .sw.on{background:rgba(212,175,55,.4)}
+#row .sw.on i{left:23px;background:var(--gold2)}
+#log{width:min(92vw,420px);margin-top:14px}
+#log h2{font-size:10px;letter-spacing:.26em;text-transform:uppercase;color:var(--dim);margin-bottom:6px}
+.crow{display:flex;gap:10px;align-items:center;padding:9px 4px;border-bottom:1px solid rgba(44,49,99,.5)}
+.crow img{width:34px;height:34px;object-fit:contain}
+.crow .t{flex:1}.crow .t b{font-size:13px;color:var(--ink)}
+.crow .t span{display:block;font-size:11px;color:var(--dim)}
+#err{color:#ff8a8a;font-size:12px;margin-top:8px;text-align:center;min-height:16px;max-width:340px}
+</style>
+</head>
+<body>
+<header><h1>Wandcaster</h1><p>Voice Cast</p></header>
+<div id="stat"><i id="dot"></i><span id="stattxt">wand not connected</span></div>
+<div id="orb">&#127908;</div>
+<div id="say">tap the orb to start listening</div>
+<div id="hint">say a spell out loud — "expelliarmus", "lumos maxima" — and it fires the sound and lights. runs in Chrome on your Mac.</div>
+<div id="hit"><img id="hicon" alt=""><div class="nm" id="hname"></div><div class="sb" id="hsub"></div></div>
+<div id="row"><span>extended sounds</span><div class="sw" id="sw"><i></i></div></div>
+<div id="log"><h2>voice casts</h2><div id="feed"><div class="crow" style="border:0;color:var(--dim);font-size:12px" id="feedempty">nothing cast yet.</div></div></div>
+<div id="err"></div>
+<script>
+const $=s=>document.querySelector(s);
+let SPELLS=[],REC=null,LIVE=false,EXT=false,LAST=null;
+const norm=t=>String(t).toLowerCase().replace(/[^a-z ]/g,'').replace(/\s+/g,' ').trim();
+const bigrams=t=>{const s=t.replace(/ /g,''),o=[];for(let i=0;i<s.length-1;i++)o.push(s.slice(i,i+2));return o};
+function dice(a,b){if(!a||!b)return 0;const A=bigrams(a),B=bigrams(b);
+  if(!A.length||!B.length)return 0;const m=new Map();A.forEach(x=>m.set(x,(m.get(x)||0)+1));
+  let hit=0;B.forEach(x=>{const c=m.get(x)||0;if(c>0){hit++;m.set(x,c-1)}});
+  return 2*hit/(A.length+B.length)}
+const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
+function match(heard){
+  heard=norm(heard); if(!heard)return null;
+  let best=null,bs=0;
+  for(const s of SPELLS){
+    const name=norm(s.name);
+    let sc=dice(heard,name);
+    if(heard.includes(name))sc=1;
+    else{const words=heard.split(' ');
+      if(words.some(w=>w.length>3&&name.startsWith(w)))sc=Math.max(sc,.75)}
+    if(sc>bs){bs=sc;best=s}
+  }
+  return bs>=.55&&best?{spell:best,score:bs}:null;
+}
+function play(url){ if(!url)return; try{const a=new Audio(url);a.play().catch(()=>{});}catch(e){} }
+function unlock(){try{const a=new Audio();a.play().then(()=>a.pause()).catch(()=>{});}catch(e){}}
+function cast(s,heard){
+  const now=Date.now();
+  if(LAST&&LAST.key===s.key&&now-LAST.at<4000)return;
+  LAST={key:s.key,at:now};
+  play(EXT&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+  const h=$('#hit');$('#hicon').src=s.icon||'';$('#hicon').style.visibility=s.icon?'visible':'hidden';
+  $('#hname').textContent=s.name;$('#hsub').textContent=s.subtitle||'';h.classList.remove('on');void h.offsetWidth;h.classList.add('on');
+  const row=document.createElement('div');row.className='crow';
+  row.innerHTML='<img src="'+(s.icon||'')+'"><div class="t"><b>'+esc(s.name)+'</b><span>heard: "'+esc(heard)+'"</span></div>';
+  const fe=$('#feedempty');if(fe)fe.remove();
+  $('#feed').prepend(row);
+  fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({type:'cast',spell:s.key,src:'voice'})}).catch(()=>{});
+}
+function hear(t){
+  $('#say').textContent='"'+t+'"';
+  const m=match(t);
+  if(m)cast(m.spell,t);
+}
+function start(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(!SR){$('#err').textContent='this browser has no speech recognition — open this page in Chrome on the Mac.';return}
+  unlock();
+  REC=new SR();REC.continuous=true;REC.interimResults=false;REC.lang='en-US';REC.maxAlternatives=3;
+  REC.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal){
+    let txt=e.results[i][0].transcript,conf=e.results[i][0].confidence||0;
+    for(let k=1;k<e.results[i].length;k++){const a=e.results[i][k];
+      if(a.confidence>conf){conf=a.confidence;txt=a.transcript}}
+    hear(txt)}}};
+  REC.onerror=e=>{
+    if(e.error==='not-allowed'){$('#err').textContent='mic blocked — allow microphone access for this page, then tap the orb again.'}
+    else if(e.error==='no-speech'){$('#err').textContent=''}
+    else $('#err').textContent='listening hiccup ('+e.error+') — still trying.';
+  };
+  REC.onend=()=>{if(LIVE){try{REC.start()}catch(e){}}};
+  try{REC.start();LIVE=true;orbUI()}catch(e){$('#err').textContent='could not start the mic.'}
+}
+function stop(){LIVE=false;if(REC)try{REC.stop()}catch(e){}orbUI()}
+function orbUI(){const o=$('#orb');o.classList.toggle('live',LIVE);
+  $('#say').textContent=LIVE?'listening… say a spell':'tap the orb to start listening'}
+$('#orb').onclick=()=>{LIVE?stop():start()};
+$('#sw').onclick=()=>{EXT=!EXT;$('#sw').classList.toggle('on',EXT)};
+function listen(){
+  try{
+    const es=new EventSource('/events');
+    es.onmessage=ev=>{try{const m=JSON.parse(ev.data);
+      if(m.connected!==undefined){$('#dot').classList.toggle('on',!!m.connected);
+        $('#stattxt').textContent=m.connected?'wand connected':'wand not connected'}
+    }catch(e){}};
+    es.onerror=()=>{};
+  }catch(e){}
+}
+(async function init(){
+  try{const r=await fetch('media/spells.json');SPELLS=await r.json();}catch(e){$('#err').textContent='could not load the spell list.'}
+  listen();
+})();
+</script>
+</body>
+</html>
