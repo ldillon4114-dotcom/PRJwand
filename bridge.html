@@ -75,7 +75,13 @@ async function send(data){
 }
 async function playEffect(steps){
   if(!chr)return;
-  for(const [hx,wait] of steps){await send(hx); if(wait>0)await sleep(wait*1000);}
+  let last='';
+  for(const [hx,wait] of steps){
+    const k=hx.toLowerCase();
+    if(k.startsWith('68')&&last!=='60'){await send('60');await sleep(25);}
+    await send(hx); last=k;
+    if(wait>0)await sleep(wait*1000);
+  }
 }
 function castEffect(spKey){
   if(!frames)return;
