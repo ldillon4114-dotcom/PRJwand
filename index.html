@@ -165,7 +165,7 @@ font-size:11px;letter-spacing:.08em;padding:6px 12px;border-radius:20px;cursor:p
 
 <script>
 const $=q=>document.querySelector(q);
-let SPELLS=[], BYKEY={}, framesData=null;
+let SPELLS=[], BYKEY={}, framesData=null,boxFrames=null;
 const HIST='wc_hist', MAST='wc_mast', FAV='wc_fav';
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}};
 let hist=load(HIST,[]), mast=load(MAST,{}), fav=load(FAV,[]);
@@ -186,10 +186,11 @@ document.addEventListener('click',unlock,{once:true});
 function play(url){ if(!url)return; try{const a=new Audio(url); a.play().catch(()=>{});}catch(e){} }
 
 async function init(){
-  const [sp,fr]=await Promise.all([
+  const [sp,fr,bfr]=await Promise.all([
     fetch('media/spells.json').then(r=>r.json()),
-    fetch('media/spell_frames.json').then(r=>r.json()).catch(()=>null)]);
-  SPELLS=sp.spells; framesData=fr; window.WANDAWAKE=sp.wandawake;
+    fetch('media/spell_frames.json').then(r=>r.json()).catch(()=>null),
+    fetch('media/box_frames.json').then(r=>r.json()).catch(()=>null)]);
+  SPELLS=sp.spells; framesData=fr; boxFrames=bfr; window.WANDAWAKE=sp.wandawake;
   SPELLS.forEach(s=>BYKEY[s.key]=s);
   buildChips(); renderGrid(); renderFeed();
 }
@@ -335,16 +336,29 @@ const wcSleep=ms=>new Promise(r=>setTimeout(r,ms));
 function keepAlive(){if(wcKA)return;try{const ac=new (window.AudioContext||window.webkitAudioContext)();
   const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=55;g.gain.value=0.003;
   o.connect(g);g.connect(ac.destination);o.start();wcKA=ac;}catch(e){}}
-async function wcSend(data){const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
-  if(wchr){try{await wchr.writeValueWithoutResponse(buf);}catch(e){}}
-  if(bchr2){try{await bchr2.writeValueWithoutResponse(buf);}catch(e){}}}
-async function playEffect(steps){if(!wchr&&!bchr2)return;let last='';
-  for(const [hx,wait] of steps){const k=hx.toLowerCase();
-    if(k.startsWith('68')&&last!=='60'){await wcSend('60');await wcSleep(25);}
-    await wcSend(hx);last=k;if(wait>0)await wcSleep(wait*1000);}}
-function castEffect(spKey){if(!framesData)return;
+async function wcSend(data,to){const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
+  if(wchr&&to!=='box'){try{await wchr.writeValueWithoutResponse(buf);}catch(e){}}
+  if(bchr2&&to!=='wand'){try{await bchr2.writeValueWithoutResponse(buf);}catch(e){}}}
+async function playEffect(steps,to){
+  const hasW=to!=='box'&&!!wchr,hasB=to!=='wand'&&!!bchr2;
+  if(!hasW&&!hasB)return;if(!steps||!steps.length)return;
+  if(String(steps[0][0]).toLowerCase()!=='60'){await wcSend('60',to);await wcSleep(20);}
+  for(const st of steps){const k=String(st[0]).toLowerCase(),wait=st[1]||0;
+    if(k==='60'||k==='40'){await wcSend(k,to);if(k==='40')await wcSleep(30);continue;}
+    await wcSend(k,to);
+    let ms=Math.round(wait*1000);
+    if(k.startsWith('68')){const b=k.match(/../g).map(h=>parseInt(h,16));let i=1;
+      while(i+2<b.length){const op=b[i];
+        if(op===0x22)i+=7;else if(op===0x10){ms=Math.max(0,ms-(b[i+1]|(b[i+2]<<8)));i+=3;}
+        else if(op===0x50)i+=3;else break;}}
+    await wcSleep(ms>0?ms:12);}}
+async function castEffect(spKey){if(!framesData)return;
   const eff=(framesData.spells[spKey]&&framesData.spells[spKey][0])||framesData.builtins.success;
-  playEffect(eff);}
+  const bf=boxFrames&&boxFrames.spells[spKey];
+  const jobs=[playEffect(eff,'wand')];
+  if(bf)jobs.push(playEffect(bf,'box'));
+  else jobs.push(playEffect(eff,'box').then(()=>bchr2?wcSend('40','box'):0));
+  await Promise.all(jobs);}
 async function hwInit(){const HW=('00 08 09 0e02 0e04 0e08 0e09 0e01 dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07 dc0007 dc040a dc0107 dc050a dc0207 dc060a dc0307 dc070a dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07').split(' ');
   for(const h of HW){await wcSend(h);await wcSleep(40);}}
 async function connectWand(){if(!navigator.bluetooth){toast('no bluetooth here - use Chrome on the Mac');return;}
@@ -374,6 +388,7 @@ async function connectWand(){if(!navigator.bluetooth){toast('no bluetooth here -
       bc.addEventListener('characteristicvaluechanged',ev=>{$('#bat').textContent='battery '+new Uint8Array(ev.target.value)[0]+'%';});}catch(e){}
     await hwInit();
     if(framesData)await playEffect(framesData.builtins.welcome);
+    if(bchr2)await wcSend('40','box');
     $('#dot').classList.add('on');
     $('#statustxt').textContent='wand connected'+(wdev.name?' \u00b7 '+wdev.name:'');
     toast('wand ready');}catch(e){toast('wand error: '+e.message);$('#btnwand').disabled=false;}}
@@ -390,6 +405,7 @@ async function connectBox(){if(!navigator.bluetooth){toast('no bluetooth here - 
       nc.addEventListener('characteristicvaluechanged',ev=>{const d=new Uint8Array(ev.target.value);
         if(d[0]===0x01)wcSend('01');});}catch(e){}
     if(framesData)await playEffect(framesData.builtins.welcome);
+    if(bchr2)await wcSend('40','box');
     toast('box ready: spells flash the wand and the box');}catch(e){toast('box error: '+e.message);$('#btnbox').disabled=false;}}
 $('#btnwand').onclick=connectWand;$('#btnbox').onclick=connectBox;
 $('#status').style.cursor='pointer';$('#status').onclick=connectWand;

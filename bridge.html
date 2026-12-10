@@ -58,11 +58,12 @@ const BCH='57420002-587e-48a0-974c-54686f72c577';
 const BAT='00002a19-0000-1000-8000-00805f9b34fb';
 const $=id=>document.getElementById(id);
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
-let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null;let lastSelf=0;
+let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null,boxFrames=null;let lastSelf=0;
 
 async function loadFrames(){
   if(frames)return;
   try{frames=await (await fetch('media/spell_frames.json')).json();}catch(e){frames=null;}
+  try{boxFrames=await (await fetch('media/box_frames.json')).json();}catch(e){boxFrames=null;}
   try{
     const r=await fetch('http://'+location.hostname+':8686/');
   }catch(e){}
@@ -74,27 +75,33 @@ async function loadFrames(){
 })();
 function key(s){return s.toLowerCase().replace(/[^a-z0-9]/g,'');}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
-async function send(data){
+async function send(data,to){
   const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
-  let any=chr||bchr;
-  if(!any){log('nothing connected');return;}
-  if(chr){try{await chr.writeValueWithoutResponse(buf);}catch(e){log('write fail: '+e.message);}}
-  if(bchr){try{await bchr.writeValueWithoutResponse(buf);}catch(e){log('box write fail: '+e.message);}}
+  const hasW=to!=='box'&&!!chr,hasB=to!=='wand'&&!!bchr;
+  if(!hasW&&!hasB){if(!to)log('nothing connected');return;}
+  if(hasW){try{await chr.writeValueWithoutResponse(buf);}catch(e){log('write fail: '+e.message);}}
+  if(hasB){try{await bchr.writeValueWithoutResponse(buf);}catch(e){log('box write fail: '+e.message);}}
 }
-async function playEffect(steps){
-  if(!chr&&!bchr)return;
-  let last='';
-  for(const [hx,wait] of steps){
-    const k=hx.toLowerCase();
-    if(k.startsWith('68')&&last!=='60'){await send('60');await sleep(25);}
-    await send(hx); last=k;
-    if(wait>0)await sleep(wait*1000);
-  }
-}
+async function playEffect(steps,to){
+  const hasW=to!=='box'&&!!chr,hasB=to!=='wand'&&!!bchr;
+  if(!hasW&&!hasB)return;if(!steps||!steps.length)return;
+  if(String(steps[0][0]).toLowerCase()!=='60'){await send('60',to);await sleep(20);}
+  for(const st of steps){const k=String(st[0]).toLowerCase(),wait=st[1]||0;
+    if(k==='60'||k==='40'){await send(k,to);if(k==='40')await sleep(30);continue;}
+    await send(k,to);
+    let ms=Math.round(wait*1000);
+    if(k.startsWith('68')){const b=k.match(/../g).map(h=>parseInt(h,16));let i=1;
+      while(i+2<b.length){const op=b[i];
+        if(op===0x22)i+=7;else if(op===0x10){ms=Math.max(0,ms-(b[i+1]|(b[i+2]<<8)));i+=3;}
+        else if(op===0x50)i+=3;else break;}}
+    await sleep(ms>0?ms:12);}}
 function castEffect(spKey){
   if(!frames)return;
   let eff=(frames.spells[spKey]&&frames.spells[spKey][0])||frames.builtins.success;
-  playEffect(eff);
+  const bf=boxFrames&&boxFrames.spells[spKey];
+  playEffect(eff,'wand');
+  if(bf)playEffect(bf,'box');
+  else if(bchr)playEffect(eff,'box').then(()=>send('40','box'));
 }
 
 /* HW init: 32 single writes, 40ms apart */
@@ -154,6 +161,7 @@ async function connect(){
     }catch(e){post({type:'status',connected:true,name:device.name});}
     await hwInit();
     if(frames)await playEffect(frames.builtins.welcome);
+    if(bchr)await send('40','box');
     log('wand ready');$('st').innerHTML='wand <b>'+device.name+'</b>';$('disc').disabled=false;
   }catch(e){
     log('error: '+e.message);
@@ -199,6 +207,7 @@ async function connectBox(){
     }catch(e){}
     $('stb').innerHTML='box <b>'+(bdev.name||'connected')+'</b>';
     if(frames)await playEffect(frames.builtins.welcome);
+    if(bchr)await send('40','box');
     log('box ready: every spell flashes the wand AND the box');
   }catch(e){
     log('box error: '+e.message);
