@@ -16,6 +16,8 @@ h1{font-family:Georgia,serif;font-weight:600;letter-spacing:.24em;font-size:22px
 p.sub{font-size:10px;letter-spacing:.34em;color:var(--dim);text-transform:uppercase;margin:0 0 22px}
 #st{font-size:14px;color:var(--dim);margin-bottom:18px}
 #st b{color:var(--ink)}
+#stb{font-size:12px;color:var(--dim);margin:-10px 0 16px}
+#stb b{color:var(--ink)}
 #connect{padding:14px 30px;border-radius:999px;border:0;font-size:13px;font-weight:700;letter-spacing:.24em;
   text-transform:uppercase;color:#1c1508;background:linear-gradient(180deg,#f4dd96,#d4af37);
   box-shadow:0 6px 24px rgba(212,175,55,.45);cursor:pointer}
@@ -37,8 +39,10 @@ p.sub{font-size:10px;letter-spacing:.34em;color:var(--dim);text-transform:upperc
   <h1>Wandcaster</h1>
   <p class="sub">bridge</p>
   <div id="st">wand <b>not connected</b></div>
+  <div id="stb">box <b>not connected</b></div>
   <button id="connect">Connect Wand</button>
   <div class="row">
+    <button class="ghost" id="conbox">Connect Box</button>
     <button class="ghost" id="off">Lights Off</button>
     <button class="ghost" id="disc" disabled>Disconnect</button>
   </div>
@@ -52,7 +56,7 @@ const CHR='57420002-587e-48a0-974c-544d6163c577';
 const BAT='00002a19-0000-1000-8000-00805f9b34fb';
 const $=id=>document.getElementById(id);
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
-let device=null,chr=null,frames=null,battery=null;
+let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null;
 
 async function loadFrames(){
   if(frames)return;
@@ -69,12 +73,14 @@ async function loadFrames(){
 function key(s){return s.toLowerCase().replace(/[^a-z0-9]/g,'');}
 function sleep(ms){return new Promise(r=>setTimeout(r,ms));}
 async function send(data){
-  if(!chr)return;
   const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
-  try{await chr.writeValueWithoutResponse(buf);}catch(e){log('write fail: '+e.message);}
+  let any=chr||bchr;
+  if(!any){log('nothing connected');return;}
+  if(chr){try{await chr.writeValueWithoutResponse(buf);}catch(e){log('write fail: '+e.message);}}
+  if(bchr){try{await bchr.writeValueWithoutResponse(buf);}catch(e){log('box write fail: '+e.message);}}
 }
 async function playEffect(steps){
-  if(!chr)return;
+  if(!chr&&!bchr)return;
   let last='';
   for(const [hx,wait] of steps){
     const k=hx.toLowerCase();
@@ -159,9 +165,54 @@ function onLost(){
   $('connect').disabled=false;$('disc').disabled=true;
   post({type:'status',connected:false});
 }
+async function connectBox(){
+  try{
+    bdev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCB'}],
+      optionalServices:[SVC,'battery_service']});
+  }catch(e){log('box cancelled/failed: '+e.message);return;}
+  $('conbox').disabled=true;
+  try{
+    bdev.addEventListener('gattserverdisconnected',()=>{boxLost();});
+    const gatt=await bdev.gatt.connect();
+    const svc=await gatt.getPrimaryService(SVC);
+    bchr=await svc.getCharacteristic(CHR);
+    try{
+      const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+      await nc.startNotifications();
+      nc.addEventListener('characteristicvaluechanged',ev=>{
+        const d=new Uint8Array(ev.target.value);
+        if(d[0]===0x01)send('01');
+      });
+    }catch(e){}
+    try{
+      const bs=await gatt.getPrimaryService('battery_service');
+      const bc=await bs.getCharacteristic(BAT);
+      const bv=await bc.readValue();
+      const pct=new Uint8Array(bv.buffer)[0];
+      log('box battery: '+pct+'%');
+      await bc.startNotifications();
+      bc.addEventListener('characteristicvaluechanged',ev=>{
+        log('box battery: '+new Uint8Array(ev.target.value)[0]+'%');});
+    }catch(e){}
+    await hwInit();
+    $('stb').innerHTML='box <b>'+(bdev.name||'connected')+'</b>';
+    if(frames)await playEffect(frames.builtins.welcome);
+    log('box ready: every spell flashes the wand AND the box');
+  }catch(e){
+    log('box error: '+e.message);
+    $('conbox').disabled=false;
+  }
+}
+function boxLost(){
+  bchr=null;bdev=null;
+  $('stb').innerHTML='box <b>not connected</b>';
+  $('conbox').disabled=false;
+  log('box disconnected');
+}
+$('conbox').onclick=connectBox;
 $('connect').onclick=connect;
 $('off').onclick=()=>{send('40');};
-$('disc').onclick=async()=>{try{await device.gatt.disconnect();}catch(e){}onLost();};
+$('disc').onclick=async()=>{try{await device.gatt.disconnect();}catch(e){}try{await bdev.gatt.disconnect();}catch(e){}onLost();boxLost();};
 /* SSE: play effects for casts (own or from phone) */
 const es=new EventSource('http://'+location.hostname+':8686/events');
 es.onmessage=async e=>{
