@@ -53,6 +53,8 @@ p.sub{font-size:10px;letter-spacing:.34em;color:var(--dim);text-transform:upperc
 <script>
 const SVC='57420001-587e-48a0-974c-544d6163c577';
 const CHR='57420002-587e-48a0-974c-544d6163c577';
+const BSV='57420001-587e-48a0-974c-54686f72c577';
+const BCH='57420002-587e-48a0-974c-54686f72c577';
 const BAT='00002a19-0000-1000-8000-00805f9b34fb';
 const $=id=>document.getElementById(id);
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
@@ -152,7 +154,7 @@ async function connect(){
     }catch(e){post({type:'status',connected:true,name:device.name});}
     await hwInit();
     if(frames)await playEffect(frames.builtins.welcome);
-    log('wand ready');
+    log('wand ready');$('st').innerHTML='wand <b>'+device.name+'</b>';$('disc').disabled=false;
   }catch(e){
     log('error: '+e.message);
     $('connect').disabled=false;
@@ -169,16 +171,16 @@ function onLost(){
 async function connectBox(){
   try{
     bdev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCB'}],
-      optionalServices:[SVC,'battery_service']});
+      optionalServices:[BSV,'battery_service']});
   }catch(e){log('box cancelled/failed: '+e.message);return;}
   $('conbox').disabled=true;
   try{
     bdev.addEventListener('gattserverdisconnected',()=>{boxLost();});
     const gatt=await bdev.gatt.connect();
-    const svc=await gatt.getPrimaryService(SVC);
-    bchr=await svc.getCharacteristic(CHR);
+    const svc=await gatt.getPrimaryService(BSV);
+    bchr=await svc.getCharacteristic(BCH);
     try{
-      const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+      const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-54686f72c577');
       await nc.startNotifications();
       nc.addEventListener('characteristicvaluechanged',ev=>{
         const d=new Uint8Array(ev.target.value);
@@ -195,7 +197,6 @@ async function connectBox(){
       bc.addEventListener('characteristicvaluechanged',ev=>{
         log('box battery: '+new Uint8Array(ev.target.value)[0]+'%');});
     }catch(e){}
-    await hwInit();
     $('stb').innerHTML='box <b>'+(bdev.name||'connected')+'</b>';
     if(frames)await playEffect(frames.builtins.welcome);
     log('box ready: every spell flashes the wand AND the box');

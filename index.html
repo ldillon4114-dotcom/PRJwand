@@ -326,6 +326,8 @@ function setStatus(m){
 /* device connect: wand + box straight from this page (no server needed) */
 const WCSVC='57420001-587e-48a0-974c-544d6163c577';
 const WCCHR='57420002-587e-48a0-974c-544d6163c577';
+const WBSV='57420001-587e-48a0-974c-54686f72c577';
+const WBCHR='57420002-587e-48a0-974c-54686f72c577';
 const WCBAT='00002a19-0000-1000-8000-00805f9b34fb';
 let wdev=null,wchr=null,bdev2=null,bchr2=null,wcKA=null,lastSelf=0;
 const spellKey=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
@@ -376,18 +378,17 @@ async function connectWand(){if(!navigator.bluetooth){toast('no bluetooth here -
     $('#statustxt').textContent='wand connected'+(wdev.name?' \u00b7 '+wdev.name:'');
     toast('wand ready');}catch(e){toast('wand error: '+e.message);$('#btnwand').disabled=false;}}
 async function connectBox(){if(!navigator.bluetooth){toast('no bluetooth here - use Chrome on the Mac');return;}
-  try{bdev2=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCB'}],optionalServices:[WCSVC,'battery_service']});}
+  try{bdev2=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCB'}],optionalServices:[WBSV,'battery_service']});}
   catch(e){toast('box: '+e.message);return;}
   $('#btnbox').disabled=true;keepAlive();
   try{bdev2.addEventListener('gattserverdisconnected',()=>{bchr2=null;bdev2=null;$('#btnbox').disabled=false;toast('box disconnected');});
     const gatt=await bdev2.gatt.connect();
-    const svc=await gatt.getPrimaryService(WCSVC);
-    bchr2=await svc.getCharacteristic(WCCHR);
-    try{const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+    const svc=await gatt.getPrimaryService(WBSV);
+    bchr2=await svc.getCharacteristic(WBCHR);
+    try{const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-54686f72c577');
       await nc.startNotifications();
       nc.addEventListener('characteristicvaluechanged',ev=>{const d=new Uint8Array(ev.target.value);
         if(d[0]===0x01)wcSend('01');});}catch(e){}
-    await hwInit();
     if(framesData)await playEffect(framesData.builtins.welcome);
     toast('box ready: spells flash the wand and the box');}catch(e){toast('box error: '+e.message);$('#btnbox').disabled=false;}}
 $('#btnwand').onclick=connectWand;$('#btnbox').onclick=connectBox;
