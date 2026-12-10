@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#06081a">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Wandcaster Voice</title>
 <style>
 :root{--ink:#e8e2c8;--dim:#8b87a8;--gold:#d4af37;--gold2:#f0d98c;--line:rgba(212,175,55,.18);--bg:#06081a}
@@ -36,6 +38,9 @@ header p{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(
 #row #modes{display:flex;gap:6px}
 #modes b{padding:7px 12px;border-radius:999px;border:1px solid rgba(240,217,140,.45);font-size:11px;letter-spacing:.08em;color:var(--gold2);cursor:pointer;user-select:none}
 #modes b.on{background:linear-gradient(180deg,#f4dd96,#d4af37);color:#1c1508;font-weight:700;border-color:transparent}
+#brow{display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-size:11px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;max-width:min(92vw,420px);width:100%}
+#burl{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:8px 12px;color:var(--ink);font-size:12px;text-transform:none;letter-spacing:0;outline:none}
+#burl:focus{border-color:var(--gold)}
 .sw{width:44px;height:24px;border-radius:999px;background:rgba(255,255,255,.12);position:relative;cursor:pointer;transition:background .2s}
 #row .sw i{position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#888;transition:.2s}
 #row .sw.on{background:rgba(212,175,55,.4)}
@@ -54,9 +59,10 @@ header p{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(
 <div id="stat"><i id="dot"></i><span id="stattxt">wand not connected</span></div>
 <div id="orb">&#127908;</div>
 <div id="say">tap the orb to start listening</div>
-<div id="hint">say a spell out loud — "expelliarmus", "lumos maxima" — and it fires the sound and lights. runs in Chrome on your Mac.</div>
+<div id="hint">say a spell out loud — "expelliarmus", "lumos maxima" — and the sound fires right here. add the mac bridge url below and the wand lights join in.</div>
 <div id="hit"><img id="hicon" alt=""><div class="nm" id="hname"></div><div class="sb" id="hsub"></div></div>
 <div id="row"><span>cast sound</span><div id="modes"><b data-m="short">short</b><b data-m="random">random</b><b data-m="long">extended</b></div></div>
+<div id="brow"><span>bridge</span><input id="burl" placeholder="mac tunnel url — wand lights, optional"></div>
 <div id="log"><h2>voice casts</h2><div id="feed"><div class="crow" style="border:0;color:var(--dim);font-size:12px" id="feedempty">nothing cast yet.</div></div></div>
 <div id="err"></div>
 <script>
@@ -83,6 +89,11 @@ function match(heard){
   return bs>=.55&&best?{spell:best,score:bs}:null;
 }
 function play(url){ if(!url)return; try{const a=new Audio(url);a.play().catch(()=>{});}catch(e){} }
+function playFor(s,isLong){
+  play(isLong?(s.long||('media/sounds/long_'+s.key+'.mp3'))
+            :(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+}
+let BASE=null;
 function unlock(){try{const a=new Audio();a.play().then(()=>a.pause()).catch(()=>{});}catch(e){}}
 function cast(s,heard){
   const now=Date.now();
@@ -94,8 +105,11 @@ function cast(s,heard){
   row.innerHTML='<img src="'+(s.icon||'')+'"><div class="t"><b>'+esc(s.name)+'</b><span>heard: "'+esc(heard)+'"</span></div>';
   const fe=$('#feedempty');if(fe)fe.remove();
   $('#feed').prepend(row);
-  fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({type:'cast',spell:s.key,src:'voice',long:MODE==='long'||(MODE==='random'&&Math.random()<0.5)})}).catch(()=>{});
+  const LONG=MODE==='long'||(MODE==='random'&&Math.random()<0.5);
+  if(BASE){
+    fetch(BASE+'/cast',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({type:'cast',spell:s.key,src:'voice',long:LONG})}).catch(()=>playFor(s,LONG));
+  }else playFor(s,LONG);
 }
 function hear(t){
   $('#say').textContent='"'+t+'"';
@@ -104,7 +118,7 @@ function hear(t){
 }
 function start(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!SR){$('#err').textContent='this browser has no speech recognition — open this page in Chrome on the Mac.';return}
+  if(!SR){$('#err').textContent='this browser has no speech recognition — try Safari on your iPhone (iOS 14.5+) or Chrome on the Mac.';return}
   unlock();
   REC=new SR();REC.continuous=true;REC.interimResults=false;REC.lang='en-US';REC.maxAlternatives=3;
   REC.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){if(e.results[i].isFinal){
@@ -126,13 +140,15 @@ function orbUI(){const o=$('#orb');o.classList.toggle('live',LIVE);
 $('#orb').onclick=()=>{LIVE?stop():start()};
 function modeUI(){document.querySelectorAll('#modes b').forEach(b=>b.classList.toggle('on',b.dataset.m===MODE))}
 document.querySelectorAll('#modes b').forEach(b=>b.onclick=()=>{MODE=b.dataset.m;localStorage.setItem('vc_mode',MODE);modeUI()});
+let ES=null;
 function listen(){
   try{
-    const es=new EventSource('/events');
+    if(ES)try{ES.close()}catch(e){}
+    ES=new EventSource((BASE||'')+'/events');
     es.onmessage=ev=>{try{const m=JSON.parse(ev.data);
       if(m.type==='cast'&&m.src==='voice'){
         const s=SPELLS.find(x=>x.key===m.spell);
-        if(s)play(m.long&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+        if(s)playFor(s,!!m.long);
         return;
       }
       if(m.connected!==undefined){$('#dot').classList.toggle('on',!!m.connected);
@@ -141,9 +157,27 @@ function listen(){
     es.onerror=()=>{};
   }catch(e){}
 }
+async function probe(url){
+  try{const c=new AbortController(),t=setTimeout(()=>c.abort(),3000);
+    const r=await fetch(url+'/phoneurl',{cache:'no-store',signal:c.signal});
+    clearTimeout(t);return r.ok;}catch(e){return false}
+}
 (async function init(){
-  try{const r=await fetch('media/spells.json');SPELLS=await r.json();}catch(e){$('#err').textContent='could not load the spell list.'}
-  listen();modeUI();
+  try{const r=await fetch('media/spells.json');SPELLS=await r.json();
+      if(!Array.isArray(SPELLS))SPELLS=SPELLS.spells||[];}
+  catch(e){$('#err').textContent='could not load the spell list.'}
+  $('#burl').value=localStorage.getItem('vc_bridge')||'';
+  $('#burl').addEventListener('change',async()=>{
+    const u=$('#burl').value.trim().replace(/\/$/,'');
+    localStorage.setItem('vc_bridge',u);BASE=null;
+    if(u&&await probe(u)){BASE=u;listen();$('#stattxt').textContent='bridge found — wand lights live';}
+    else if(u){$('#stattxt').textContent='couldn\'t reach that bridge — sounds only';}
+    else $('#stattxt').textContent='sound board — sounds only';
+  });
+  if(await probe('')){BASE='';listen();}
+  else if(await probe(localStorage.getItem('vc_bridge')||'x')){BASE=localStorage.getItem('vc_bridge');listen();$('#stattxt').textContent='bridge found — wand lights live';}
+  else $('#stattxt').textContent='sound board — sounds only';
+  modeUI();
 })();
 </script>
 </body>

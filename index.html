@@ -296,7 +296,7 @@ function listen(){
       if(m.src==='voice')return;
       const s=BYKEY[m.spell]||null;
       if(m.src==='phone'){
-        if(s) play(m.long&&s.long?s.long:(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+        if(s) play(m.long?('media/sounds/long_'+s.key+'.mp3'):(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
         return;
       }
       if(s){ play(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null);
