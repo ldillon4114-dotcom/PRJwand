@@ -56,7 +56,7 @@ const CHR='57420002-587e-48a0-974c-544d6163c577';
 const BAT='00002a19-0000-1000-8000-00805f9b34fb';
 const $=id=>document.getElementById(id);
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
-let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null;
+let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null;let lastSelf=0;
 
 async function loadFrames(){
   if(frames)return;
@@ -135,6 +135,7 @@ async function connect(){
         let s=new TextDecoder().decode(v.slice(4,4+len)).trim();
         if(!s){s=new TextDecoder().decode(v.slice(1)).replace(/[^A-Za-z ]/g,'').trim();}
         log('cast: '+s);
+        lastSelf=Date.now();if(frames){castEffect(key(s));}
         post({type:'cast',spell:key(s),src:'wand'});
         /* local effect (server will echo too) */
       }
@@ -214,10 +215,11 @@ $('connect').onclick=connect;
 $('off').onclick=()=>{send('40');};
 $('disc').onclick=async()=>{try{await device.gatt.disconnect();}catch(e){}try{await bdev.gatt.disconnect();}catch(e){}onLost();boxLost();};
 /* SSE: play effects for casts (own or from phone) */
-const es=new EventSource('http://'+location.hostname+':8686/events');
-es.onmessage=async e=>{
+let es=null;try{es=new EventSource('http://'+location.hostname+':8686/events');}catch(e){}
+if(es)es.onmessage=async e=>{
   let m;try{m=JSON.parse(e.data)}catch(x){return}
   if(m.type==='cast'){
+    if(Date.now()-lastSelf<3000)return;
     if(frames){castEffect(m.spell);}
   } else if(m.type==='status'){
     if(m.connected){$('st').innerHTML='wand <b>'+m.name+'</b>'+(m.battery!=null?' · battery '+m.battery+'%':'');$('disc').disabled=false;}

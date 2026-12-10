@@ -114,12 +114,17 @@ body{
 #toast{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);z-index:70;background:rgba(20,26,63,.95);
   border:1px solid var(--line);color:var(--ink);font-size:13px;padding:10px 16px;border-radius:12px;display:none;max-width:80vw;text-align:center}
 .empty{padding:40px 20px;text-align:center;color:var(--dim);font-size:13px;letter-spacing:.06em}
+#devrow{position:fixed;top:8px;right:12px;z-index:60;display:flex;gap:8px}
+#devrow button{background:rgba(20,26,63,.7);border:1px solid var(--line);color:var(--dim);
+font-size:11px;letter-spacing:.08em;padding:6px 12px;border-radius:20px;cursor:pointer;text-transform:uppercase}
+#devrow button:disabled{opacity:.35}
 </style>
 </head>
 <body>
 <div id="sky"></div>
 <div id="app">
   <div id="status"><span id="dot"></span><span id="statustxt">wand not connected</span><span id="bat"></span></div>
+  <div id="devrow"><button id="btnwand">connect wand</button><button id="btnbox">connect box</button></div>
   <div id="brand"><h1>Wandcaster</h1><p>Spellbook</p></div>
 
   <div class="page on" id="p-book">
@@ -257,7 +262,7 @@ function doCast(s,src='phone',useLong=false){
   logCast(s,src);
   mast[s.key]=(mast[s.key]||0)+1; save(MAST,mast);
   $('#mnum').textContent=mastOf(s)+' / 10'; $('#mbar').style.width=(mastOf(s)*10)+'%';
-  renderGrid(); fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
+  renderGrid(); lastSelf=Date.now(); castEffect(s.key); play(useLong?('media/sounds/long_'+s.key+'.mp3'):(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null)); fetch('/cast',{method:'POST',headers:{'Content-Type':'application/json'},
     body:JSON.stringify({type:'cast',spell:s.key,src,long:!!useLong})}).catch(()=>{});
 }
 function burst(s){
@@ -294,6 +299,7 @@ function listen(){
   es.onmessage=e=>{ let m; try{m=JSON.parse(e.data)}catch(x){return}
     if(m.type==='cast'){
       if(m.src==='voice')return;
+      if(Date.now()-lastSelf<3000)return;
       const s=BYKEY[m.spell]||null;
       if(m.src==='phone'){
         if(s) play(m.long?('media/sounds/long_'+s.key+'.mp3'):(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
@@ -316,6 +322,77 @@ function setStatus(m){
   $('#statustxt').textContent=m.connected?('wand connected'+(m.name?' · '+m.name:'')):'wand not connected';
   $('#bat').textContent=m.connected&&m.battery!=null?('battery '+m.battery+'%'):'';
 }
+
+/* device connect: wand + box straight from this page (no server needed) */
+const WCSVC='57420001-587e-48a0-974c-544d6163c577';
+const WCCHR='57420002-587e-48a0-974c-544d6163c577';
+const WCBAT='00002a19-0000-1000-8000-00805f9b34fb';
+let wdev=null,wchr=null,bdev2=null,bchr2=null,wcKA=null,lastSelf=0;
+const spellKey=s=>String(s).toLowerCase().replace(/[^a-z0-9]/g,'');
+const wcSleep=ms=>new Promise(r=>setTimeout(r,ms));
+function keepAlive(){if(wcKA)return;try{const ac=new (window.AudioContext||window.webkitAudioContext)();
+  const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=55;g.gain.value=0.003;
+  o.connect(g);g.connect(ac.destination);o.start();wcKA=ac;}catch(e){}}
+async function wcSend(data){const buf=new Uint8Array(data.match(/../g).map(h=>parseInt(h,16)));
+  if(wchr){try{await wchr.writeValueWithoutResponse(buf);}catch(e){}}
+  if(bchr2){try{await bchr2.writeValueWithoutResponse(buf);}catch(e){}}}
+async function playEffect(steps){if(!wchr&&!bchr2)return;let last='';
+  for(const [hx,wait] of steps){const k=hx.toLowerCase();
+    if(k.startsWith('68')&&last!=='60'){await wcSend('60');await wcSleep(25);}
+    await wcSend(hx);last=k;if(wait>0)await wcSleep(wait*1000);}}
+function castEffect(spKey){if(!framesData)return;
+  const eff=(framesData.spells[spKey]&&framesData.spells[spKey][0])||framesData.builtins.success;
+  playEffect(eff);}
+async function hwInit(){const HW=('00 08 09 0e02 0e04 0e08 0e09 0e01 dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07 dc0007 dc040a dc0107 dc050a dc0207 dc060a dc0307 dc070a dd00 dd04 dd01 dd05 dd02 dd06 dd03 dd07').split(' ');
+  for(const h of HW){await wcSend(h);await wcSleep(40);}}
+async function connectWand(){if(!navigator.bluetooth){toast('no bluetooth here - use Chrome on the Mac');return;}
+  try{wdev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCW'}],optionalServices:[WCSVC,'battery_service']});}
+  catch(e){toast('wand: '+e.message);return;}
+  $('#btnwand').disabled=true;keepAlive();
+  try{wdev.addEventListener('gattserverdisconnected',()=>{wchr=null;$('#btnwand').disabled=false;
+    $('#dot').classList.remove('on');$('#statustxt').textContent='wand not connected';$('#bat').textContent='';});
+    const gatt=await wdev.gatt.connect();
+    const svc=await gatt.getPrimaryService(WCSVC);
+    wchr=await svc.getCharacteristic(WCCHR);
+    const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+    await nc.startNotifications();
+    nc.addEventListener('characteristicvaluechanged',ev=>{const v=new Uint8Array(ev.target.value);
+      if(v[0]===0x01){wcSend('01');}
+      else if(v[0]===0x24){const len=v[3]||0;let s=new TextDecoder().decode(v.slice(4,4+len)).trim();
+        if(!s){s=new TextDecoder().decode(v.slice(1)).replace(/[^A-Za-z ]/g,'').trim();}
+        const sk=spellKey(s);const sp=BYKEY[sk];
+        if(sp){lastSelf=Date.now();burst(sp);logCast(sp,'wand');
+          play(sp.sounds&&sp.sounds.length?sp.sounds[Math.floor(Math.random()*sp.sounds.length)]:null);
+          mast[sk]=(mast[sk]||0)+1;save(MAST,mast);$('#mnum').textContent=mastOf(sp)+' / 10';$('#mbar').style.width=(mastOf(sp)*10)+'%';renderGrid();}
+        castEffect(sk);}});
+    try{const bs=await gatt.getPrimaryService('battery_service');
+      const bc=await bs.getCharacteristic(WCBAT);
+      const bv=await bc.readValue();$('#bat').textContent='battery '+new Uint8Array(bv.buffer)[0]+'%';
+      await bc.startNotifications();
+      bc.addEventListener('characteristicvaluechanged',ev=>{$('#bat').textContent='battery '+new Uint8Array(ev.target.value)[0]+'%';});}catch(e){}
+    await hwInit();
+    if(framesData)await playEffect(framesData.builtins.welcome);
+    $('#dot').classList.add('on');
+    $('#statustxt').textContent='wand connected'+(wdev.name?' \u00b7 '+wdev.name:'');
+    toast('wand ready');}catch(e){toast('wand error: '+e.message);$('#btnwand').disabled=false;}}
+async function connectBox(){if(!navigator.bluetooth){toast('no bluetooth here - use Chrome on the Mac');return;}
+  try{bdev2=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MCB'}],optionalServices:[WCSVC,'battery_service']});}
+  catch(e){toast('box: '+e.message);return;}
+  $('#btnbox').disabled=true;keepAlive();
+  try{bdev2.addEventListener('gattserverdisconnected',()=>{bchr2=null;bdev2=null;$('#btnbox').disabled=false;toast('box disconnected');});
+    const gatt=await bdev2.gatt.connect();
+    const svc=await gatt.getPrimaryService(WCSVC);
+    bchr2=await svc.getCharacteristic(WCCHR);
+    try{const nc=await svc.getCharacteristic('57420003-587e-48a0-974c-544d6163c577');
+      await nc.startNotifications();
+      nc.addEventListener('characteristicvaluechanged',ev=>{const d=new Uint8Array(ev.target.value);
+        if(d[0]===0x01)wcSend('01');});}catch(e){}
+    await hwInit();
+    if(framesData)await playEffect(framesData.builtins.welcome);
+    toast('box ready: spells flash the wand and the box');}catch(e){toast('box error: '+e.message);$('#btnbox').disabled=false;}}
+$('#btnwand').onclick=connectWand;$('#btnbox').onclick=connectBox;
+$('#status').style.cursor='pointer';$('#status').onclick=connectWand;
+
 /* nav */
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
   document.querySelectorAll('#nav button').forEach(x=>x.classList.remove('on'));
