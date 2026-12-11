@@ -272,15 +272,17 @@ function doCast(s,src='phone',useLong=false){
     body:JSON.stringify({type:'cast',spell:s.key,src,long:!!useLong})}).catch(()=>{});
 }
 function burst(s){
-  const b=$('#burst'); const mc=(s.colors&&s.colors[0])||'#d4af37'; const sc=(s.colors&&s.colors[1])||'#ffffff';
-  $('#bwash').style.background=`radial-gradient(circle at 50% 46%, ${mc}55 0%, ${mc}22 38%, transparent 68%)`;
+  const b=$('#burst'); const LC=(s.ledcolors&&s.ledcolors.length)?s.ledcolors:((s.colors&&s.colors.length)?s.colors:['#d4af37']);
+  const mc=LC[0]; const sc=LC[1]||'#ffffff';
+  const stops=LC.map((c,i)=>c+['55','33','22','1a'][Math.min(i,3)]+' '+(12+i*Math.round(52/Math.max(1,LC.length-1)))+'%');
+  $('#bwash').style.background=`radial-gradient(circle at 50% 46%, ${stops.join(',')}, transparent 74%)`;
   const h=b.querySelector('.halo');
   h.style.background=`radial-gradient(circle, ${mc}cc 0%, ${mc}33 45%, transparent 70%)`;
   $('#bimg').src=iconOf(s)||''; $('#bimg').style.visibility=iconOf(s)?'visible':'hidden';
   $('#bnm').textContent=s.name;
   const sp=$('#bsparks'); sp.innerHTML='';
   for(let i=0;i<16;i++){const el=document.createElement('i');const a=Math.random()*Math.PI*2;const r=120+Math.random()*170;
-    el.style.setProperty('--c',Math.random()<.6?mc:sc);
+    el.style.setProperty('--c',LC[Math.floor(Math.random()*LC.length)]);
     el.style.setProperty('--dx',(Math.cos(a)*r).toFixed(0)+'px');
     el.style.setProperty('--dy',(Math.sin(a)*r).toFixed(0)+'px');
     el.style.setProperty('--d',(1.1+Math.random()*.7).toFixed(2)+'s');
