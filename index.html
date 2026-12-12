@@ -424,7 +424,11 @@ async function connectBox(){if(!navigator.bluetooth){toast('no bluetooth here - 
     if(bchr2)await wcSend('40','box');
     toast('box ready: spells flash the wand and the box');}catch(e){toast('box error: '+e.message);$('#btnbox').disabled=false;}}
 $('#btnwand').onclick=connectWand;$('#btnbox').onclick=connectBox;
-$('#status').style.cursor='pointer';$('#status').onclick=connectWand;
+if(navigator.bluetooth){$('#status').style.cursor='pointer';$('#status').onclick=connectWand;}
+else{
+  $('#devrow').style.display='none';
+  $('#statustxt').textContent='waiting for the Mac bridge';
+}
 
 /* nav */
 document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>{
