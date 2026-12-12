@@ -50,7 +50,7 @@ body{
 .scard .nm{margin-top:6px;font-size:12px;font-weight:600;letter-spacing:.02em;color:var(--ink);line-height:1.25;min-height:30px;display:flex;align-items:center;justify-content:center}
 .scard .bar{margin-top:8px;height:3px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden}
 .scard .bar i{display:block;height:100%;border-radius:2px}
-.scard .fav{position:absolute;top:6px;right:8px;font-size:13px;color:var(--gold);opacity:0}
+.scard .fav{position:absolute;top:4px;right:6px;font-size:15px;color:var(--gold);opacity:.3;background:none;border:0;padding:2px 4px;cursor:pointer}
 .scard .fav.on{opacity:1}
 /* detail sheet */
 #sheet{position:fixed;inset:0;z-index:30;display:none;flex-direction:column;
@@ -203,34 +203,45 @@ function iconOf(s){return s.icon||''}
 function mastOf(s){return Math.min(mast[s.key]||0,10)}
 
 function buildChips(){
-  const types=['All',...new Set(SPELLS.map(s=>s.type).filter(Boolean))];
   const c=$('#chips'); c.innerHTML='';
-  types.forEach((t,i)=>{const b=document.createElement('button');
-    b.className='chip'+(i===0?' on':''); b.textContent=t==='All'?'All':(t+'s');
+  const defs=[['__fav__','\u2605 Favorites'],['All','All']];
+  [...new Set(SPELLS.map(s=>s.type).filter(Boolean))].forEach(t=>defs.push([t,t+'s']));
+  defs.forEach(([t,label])=>{const b=document.createElement('button');
+    b.dataset.t=t; b.className='chip'+(t==='All'?' on':''); b.textContent=label;
     b.onclick=()=>{c.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
-      b.classList.add('on'); renderGrid(t==='All'?'':t);};
+      b.classList.add('on'); renderGrid(t);};
     c.appendChild(b);});
 }
+function curType(){const on=$('#chips .chip.on');return on?on.dataset.t:''}
 function renderGrid(type=''){
+  type=type===undefined?'':type;
   const q=$('#search').value.trim().toLowerCase();
   const g=$('#grid'); g.innerHTML='';
-  let shown=0;
-  SPELLS.forEach(s=>{
-    if(type && s.type!==type) return;
-    if(q && !(s.name.toLowerCase().includes(q)||(s.subtitle||'').toLowerCase().includes(q))) return;
-    shown++;
+  const list=SPELLS.filter(s=>{
+    if(type==='__fav__'&&!fav.includes(s.key)) return false;
+    if(type&&type!=='__fav__'&&s.type!==type) return false;
+    if(q && !(s.name.toLowerCase().includes(q)||(s.subtitle||'').toLowerCase().includes(q))) return false;
+    return true;});
+  list.sort((a,b)=>(fav.includes(b.key)?1:0)-(fav.includes(a.key)?1:0));
+  list.forEach(s=>{
     const d=document.createElement('div'); d.className='scard';
     const mc=(s.colors&&s.colors[0])||'#d4af37';
-    d.innerHTML=`<span class="fav${fav.includes(s.key)?' on':''}">&#9733;</span>
+    d.innerHTML=`<button class="fav${fav.includes(s.key)?' on':''}" aria-label="favorite">&#9733;</button>
       <img class="ic" src="${s.icon||''}" alt="" loading="lazy">
       <div class="nm">${s.name}</div>
       <div class="bar"><i style="width:${mastOf(s)*10}%;background:${mc}"></i></div>`;
+    const fb=d.querySelector('.fav');
+    fb.onclick=(e)=>{e.stopPropagation();const i=fav.indexOf(s.key);
+      if(i>=0)fav.splice(i,1);else fav.push(s.key);save(FAV,fav);
+      fb.classList.toggle('on',fav.includes(s.key));renderGrid(curType());};
     d.onclick=()=>openSheet(s);
     g.appendChild(d);
   });
-  $('#bookempty').style.display=shown?'none':'block';
+  const be=$('#bookempty');
+  be.style.display=list.length?'none':'block';
+  be.textContent=(type==='__fav__'&&!list.length)?'no favorites yet \u2014 tap the \u2605 on any spell':'no spells match';
 }
-$('#search').addEventListener('input',()=>{const on=$('#chips .chip.on');renderGrid(on&&on.textContent==='All'?'':(on?on.textContent.replace(/s$/,''):''))});
+$('#search').addEventListener('input',()=>renderGrid(curType()));
 
 let CUR=null;
 function openSheet(s){
@@ -258,7 +269,7 @@ function openSheet(s){
 $('#back').onclick=()=>$('#sheet').classList.remove('on');
 $('#dfav').onclick=()=>{if(!CUR)return;const i=fav.indexOf(CUR.key);
   if(i>=0)fav.splice(i,1);else fav.push(CUR.key);save(FAV,fav);
-  $('#dfav').innerHTML=fav.includes(CUR.key)?'&#9733;':'&#9825;';renderGrid();};
+  $('#dfav').innerHTML=fav.includes(CUR.key)?'&#9733;':'&#9825;';renderGrid(curType());};
 const esc=t=>String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;');
 
 $('#castbtn').onclick=()=>{ if(CUR) doCast(CUR); };
