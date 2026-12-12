@@ -59,6 +59,8 @@ const BAT='00002a19-0000-1000-8000-00805f9b34fb';
 const $=id=>document.getElementById(id);
 function log(t){const d=document.createElement('div');d.textContent=t;$('log').appendChild(d);$('log').scrollTop=1e9;}
 let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null,boxFrames=null;let lastSelf=0;
+let lastBat=null;
+function statusNow(){post({type:'status',connected:!!chr,name:device?device.name:null,battery:lastBat,box:!!bchr});}
 
 async function loadFrames(){
   if(frames)return;
@@ -154,11 +156,11 @@ async function connect(){
       battery=await bs.getCharacteristic(BAT);
       const bv=await battery.readValue();
       const pct=new Uint8Array(bv.buffer)[0];
-      post({type:'status',connected:true,name:device.name,battery:pct});
+      lastBat=pct;post({type:'status',connected:true,name:device.name,battery:pct,box:!!bchr});
       battery.addEventListener('characteristicvaluechanged',ev=>{
-        post({type:'status',connected:true,name:device.name,battery:new Uint8Array(ev.target.value)[0]});});
+        lastBat=new Uint8Array(ev.target.value)[0];post({type:'status',connected:true,name:device.name,battery:lastBat,box:!!bchr});});
       await battery.startNotifications();
-    }catch(e){post({type:'status',connected:true,name:device.name});}
+    }catch(e){post({type:'status',connected:true,name:device.name,box:!!bchr});}
     await hwInit();
     if(frames)await playEffect(frames.builtins.welcome);
     if(bchr)await send('40','box');
@@ -171,7 +173,7 @@ async function connect(){
 function post(o){fetch('http://'+location.hostname+':8686/cast',{method:'POST',
   headers:{'Content-Type':'application/json'},body:JSON.stringify(o)}).catch(()=>{});}
 function onLost(){
-  chr=null;log('wand disconnected');
+  chr=null;log('wand disconnected');statusNow();
   $('st').innerHTML='wand <b>not connected</b>';
   $('connect').disabled=false;$('disc').disabled=true;
   post({type:'status',connected:false});
@@ -208,7 +210,7 @@ async function connectBox(){
     $('stb').innerHTML='box <b>'+(bdev.name||'connected')+'</b>';
     if(frames)await playEffect(frames.builtins.welcome);
     if(bchr)await send('40','box');
-    log('box ready: every spell flashes the wand AND the box');
+    log('box ready: every spell flashes the wand AND the box');statusNow();
   }catch(e){
     log('box error: '+e.message);
     $('conbox').disabled=false;
@@ -230,7 +232,8 @@ if(es)es.onmessage=async e=>{
   let m;try{m=JSON.parse(e.data)}catch(x){return}
   if(m.type==='cast'){
     if(Date.now()-lastSelf<3000)return;
-    if(frames){castEffect(m.spell);}
+    if(!chr&&!bchr){log('cast '+(m.spell||'')+' arrived but nothing is connected');return;}
+    if(frames){castEffect(m.spell);log((m.src==='wand'?'wand cast: ':'phone cast: ')+m.spell);}
   } else if(m.type==='status'){
     if(m.connected){$('st').innerHTML='wand <b>'+m.name+'</b>'+(m.battery!=null?' · battery '+m.battery+'%':'');$('disc').disabled=false;}
   }

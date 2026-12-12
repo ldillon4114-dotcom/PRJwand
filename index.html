@@ -320,6 +320,7 @@ function listen(){
       const s=BYKEY[m.spell]||null;
       if(m.src==='phone'){
         if(s) play(m.long?('media/sounds/long_'+s.key+'.mp3'):(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+        if((wchr||bchr2)&&framesData)castEffect(m.spell);
         return;
       }
       if(s){ play(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null);
@@ -336,7 +337,7 @@ function toast(t){const el=$('#toast');el.textContent=t;el.style.display='block'
   clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',2200);}
 function setStatus(m){
   $('#dot').classList.toggle('on',!!m.connected);
-  $('#statustxt').textContent=m.connected?('wand connected'+(m.name?' · '+m.name:'')):'wand not connected';
+  $('#statustxt').textContent=m.connected?('wand connected'+(m.name?' \u00b7 '+m.name:'')+(m.box?' + box':'')):'wand not connected';
   $('#bat').textContent=m.connected&&m.battery!=null?('battery '+m.battery+'%'):'';
 }
 
