@@ -38,6 +38,10 @@ header p{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(
 #row #modes{display:flex;gap:6px}
 #modes b{padding:7px 12px;border-radius:999px;border:1px solid rgba(240,217,140,.45);font-size:11px;letter-spacing:.08em;color:var(--gold2);cursor:pointer;user-select:none}
 #modes b.on{background:linear-gradient(180deg,#f4dd96,#d4af37);color:#1c1508;font-weight:700;border-color:transparent}
+#prow{display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-size:12px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase}
+#prow #pmodes{display:flex;gap:6px}
+#pmodes b{padding:7px 12px;border-radius:999px;border:1px solid rgba(240,217,140,.45);font-size:11px;letter-spacing:.08em;color:var(--gold2);cursor:pointer;user-select:none}
+#pmodes b.on{background:linear-gradient(180deg,#f4dd96,#d4af37);color:#1c1508;font-weight:700;border-color:transparent}
 #brow{display:flex;align-items:center;gap:10px;margin:8px 0 4px;font-size:11px;color:var(--dim);letter-spacing:.1em;text-transform:uppercase;max-width:min(92vw,420px);width:100%}
 #burl{flex:1;min-width:0;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:8px 12px;color:var(--ink);font-size:12px;text-transform:none;letter-spacing:0;outline:none}
 #burl:focus{border-color:var(--gold)}
@@ -62,12 +66,14 @@ header p{font-size:11px;letter-spacing:.34em;text-transform:uppercase;color:var(
 <div id="hint">say a spell out loud — "expelliarmus", "lumos maxima" — and the sound fires right here. add the mac bridge url below and the wand lights join in.</div>
 <div id="hit"><img id="hicon" alt=""><div class="nm" id="hname"></div><div class="sb" id="hsub"></div></div>
 <div id="row"><span>cast sound</span><div id="modes"><b data-m="short">short</b><b data-m="random">random</b><b data-m="long">extended</b></div></div>
+<div id="prow"><span>patronus</span><div id="pmodes"><b data-p="classic">classic</b><b data-p="doe">doe</b></div></div>
 <div id="brow"><span>bridge</span><input id="burl" placeholder="mac tunnel url — wand lights, optional"></div>
 <div id="log"><h2>voice casts</h2><div id="feed"><div class="crow" style="border:0;color:var(--dim);font-size:12px" id="feedempty">nothing cast yet.</div></div></div>
 <div id="err"></div>
 <script>
 const $=s=>document.querySelector(s);
 let SPELLS=[],REC=null,LIVE=false,LAST=null,MODE=localStorage.getItem('vc_mode')||'random';
+let PAT=localStorage.getItem('vc_patronus')||'classic';
 const norm=t=>String(t).toLowerCase().replace(/[^a-z ]/g,'').replace(/\s+/g,' ').trim();
 const bigrams=t=>{const s=t.replace(/ /g,''),o=[];for(let i=0;i<s.length-1;i++)o.push(s.slice(i,i+2));return o};
 function dice(a,b){if(!a||!b)return 0;const A=bigrams(a),B=bigrams(b);
@@ -90,8 +96,10 @@ function match(heard){
 }
 function play(url){ if(!url)return; try{const a=new Audio(url);a.play().catch(()=>{});}catch(e){} }
 function playFor(s,isLong){
-  play(isLong?(s.long||('media/sounds/long_'+s.key+'.mp3'))
-            :(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null));
+  let u=isLong?(s.long||('media/sounds/long_'+s.key+'.mp3'))
+            :(s.sounds&&s.sounds.length?s.sounds[Math.floor(Math.random()*s.sounds.length)]:null);
+  if(isLong&&s.key==='expectopatronum'&&PAT==='doe')u='media/sounds/long_expectopatronum_doe.mp3';
+  play(u);
 }
 let BASE=null;
 function unlock(){try{const a=new Audio();a.play().then(()=>a.pause()).catch(()=>{});}catch(e){}}
@@ -139,6 +147,8 @@ function orbUI(){const o=$('#orb');o.classList.toggle('live',LIVE);
   $('#say').textContent=LIVE?'listening… say a spell':'tap the orb to start listening'}
 $('#orb').onclick=()=>{LIVE?stop():start()};
 function modeUI(){document.querySelectorAll('#modes b').forEach(b=>b.classList.toggle('on',b.dataset.m===MODE))}
+function patUI(){document.querySelectorAll('#pmodes b').forEach(b=>b.classList.toggle('on',b.dataset.p===PAT))}
+document.querySelectorAll('#pmodes b').forEach(b=>b.onclick=()=>{PAT=b.dataset.p;localStorage.setItem('vc_patronus',PAT);patUI()});
 document.querySelectorAll('#modes b').forEach(b=>b.onclick=()=>{MODE=b.dataset.m;localStorage.setItem('vc_mode',MODE);modeUI()});
 let ES=null;
 function listen(){
@@ -177,7 +187,7 @@ async function probe(url){
   if(await probe('')){BASE='';listen();}
   else if(await probe(localStorage.getItem('vc_bridge')||'x')){BASE=localStorage.getItem('vc_bridge');listen();$('#stattxt').textContent='bridge found — wand lights live';}
   else $('#stattxt').textContent='sound board — sounds only';
-  modeUI();
+  modeUI();patUI();
 })();
 </script>
 </body>
