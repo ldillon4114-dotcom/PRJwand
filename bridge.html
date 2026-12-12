@@ -61,6 +61,7 @@ function log(t){const d=document.createElement('div');d.textContent=t;$('log').a
 let device=null,chr=null,frames=null,battery=null,bdev=null,bchr=null,boxFrames=null;let lastSelf=0;
 let lastBat=null;
 function statusNow(){post({type:'status',connected:!!chr,name:device?device.name:null,battery:lastBat,box:!!bchr});}
+setInterval(statusNow,15000);
 
 async function loadFrames(){
   if(frames)return;
